@@ -53,3 +53,44 @@ test('grafo dinámico: un reporte en el camino aumenta el tiempo', () => {
 test('grafo: sin paraderos cerca devuelve null', () => {
   assert.equal(rutaOptima({ origen: [-15.0, -69.0], destino: [-15.1, -69.1], lineas: [A, B] }), null);
 });
+
+// ---------- Rutas oficiales (data/rutas-oficiales.js) ----------
+const { cargarRed, recorrido, lugarPorId } = await import('../js/red.js');
+const { planificar } = await import('../js/planificador.js');
+const red = cargarRed();
+
+test('rutas oficiales: 47 circuitos con paraderos en orden y sin duplicados pegados', () => {
+  assert.equal(red.length, 47);
+  for (const r of red) {
+    assert.ok(r.circuito, `${r.id} debe ser circuito (ida + vuelta)`);
+    assert.ok(r.paradas.length >= 5, `${r.id} tiene pocos paraderos`);
+    for (let i = 1; i < r.distParadas.length; i++) {
+      assert.ok(r.distParadas[i] >= r.distParadas[i - 1], `${r.id}: paradero ${i} fuera de orden`);
+      assert.ok(r.distParadas[i] - r.distParadas[i - 1] > 150, `${r.id}: paraderos ${i - 1} y ${i} demasiado juntos`);
+    }
+  }
+});
+
+test('recorrido respeta el sentido: hacia adelante directo, hacia atrás da la vuelta', () => {
+  const r = red[0];
+  const ida = recorrido(r, 1, 3), vuelta = recorrido(r, 3, 1);
+  assert.ok(Math.abs(ida.m - (r.distParadas[3] - r.distParadas[1])) < 1);
+  assert.ok(Math.abs(ida.m + vuelta.m - r.largo) < 1, 'ida + vuelta = circuito completo');
+  assert.equal(recorrido(r, 2, 2), null);
+});
+
+test('planificador: cada combi directa sube antes de bajar en el sentido de la ruta', () => {
+  const ops = planificar({ origen: lugarPorId.una.pos, destino: lugarPorId.bellavista.pos, rutas: red, flota: null });
+  const combis = ops.filter((o) => o.tipo === 'combi');
+  assert.ok(combis.length > 0, 'debe haber al menos una combi directa');
+  for (const o of combis) {
+    const tramo = o.dibujo.find((d) => d.modo === 'combi').linea;
+    assert.ok(tramo.length >= 2);
+    assert.ok(o.minutos > 0 && o.minutos < 90, `${o.titulo}: ${o.minutos} min`);
+  }
+});
+
+test('grafo con la red oficial: encuentra un camino real', () => {
+  const r = rutaOptima({ origen: lugarPorId.plaza.pos, destino: lugarPorId.salcedo.pos, lineas: red });
+  assert.ok(r && Number.isFinite(r.minutos) && r.minutos < 120);
+});

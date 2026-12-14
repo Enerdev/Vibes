@@ -1,6 +1,6 @@
 // Construye la red de transporte: rutas con su trazo, paradas y distancias.
 import { LUGARES, RUTAS } from '../data/puno.js';
-import { distancia, acumuladas } from './geo.js';
+import { distancia, acumuladas, subtramo } from './geo.js';
 
 // Lugares conocidos + paraderos de las rutas oficiales (las rutas traen sus
 // paraderos como objetos { id, nombre, pos }; los ids se comparten entre
@@ -8,7 +8,7 @@ import { distancia, acumuladas } from './geo.js';
 export const lugarPorId = Object.fromEntries(LUGARES.map((l) => [l.id, l]));
 for (const r of RUTAS) {
   for (const p of r.paradas) {
-    if (typeof p === 'object' && !lugarPorId[p.id]) lugarPorId[p.id] = { tipo: 'paradero', ...p };
+    if (typeof p === 'object' && !lugarPorId[p.id]) lugarPorId[p.id] = { tipo: 'paradero', id: p.id, nombre: p.nombre, pos: p.pos };
   }
 }
 const paradaDe = (p) => (typeof p === 'object' ? lugarPorId[p.id] : lugarPorId[p]);
@@ -58,13 +58,20 @@ function ubicarParadas(trazo, acc, paradas) {
 function armarRuta(def, trazo, porCalles) {
   const paradas = def.paradas.map(paradaDe);
   const acc = acumuladas(trazo);
+  const largo = acc[acc.length - 1];
+  // Las rutas oficiales traen la distancia de cada paradero sobre su trazo (d);
+  // buscar "el punto más cercano" falla donde la ida y la vuelta van por la misma calle.
+  const conD = porCalles && def.paradas.every((p) => typeof p === 'object' && Number.isFinite(p.d));
   return {
     ...def,
     paradas,
     trazo,
     acc,
-    largo: acc[acc.length - 1],
-    distParadas: ubicarParadas(trazo, acc, paradas),
+    largo,
+    distParadas: conD ? def.paradas.map((p) => Math.min(p.d, largo)) : ubicarParadas(trazo, acc, paradas),
+    // Las rutas oficiales son ida + vuelta en un solo trazo: un circuito cerrado
+    // que la combi recorre siempre en el mismo sentido.
+    circuito: def.circuito ?? (trazo.length > 2 && distancia(trazo[0], trazo[trazo.length - 1]) < 400),
     porCalles,
   };
 }
@@ -109,8 +116,28 @@ export function paraderos(rutas) {
   for (const r of rutas) {
     r.paradas.forEach((p) => {
       if (!mapa.has(p.id)) mapa.set(p.id, { ...p, lineas: [] });
-      mapa.get(p.id).lineas.push(r);
+      const lineas = mapa.get(p.id).lineas;
+      if (!lineas.includes(r)) lineas.push(r); // la ida y la vuelta pueden pasar por la misma esquina
     });
   }
   return [...mapa.values()];
+}
+
+/**
+ * Viaje sobre la ruta del paradero i al j respetando el sentido de la combi.
+ * En un circuito, si j queda "atrás", se da la vuelta por el terminal.
+ * Devuelve { m, linea, paradas } o null si no se puede (ruta lineal hacia atrás).
+ */
+export function recorrido(ruta, i, j) {
+  if (i === j) return null;
+  const d = ruta.distParadas, L = ruta.largo;
+  if (d[j] > d[i] || (d[j] === d[i] && j > i)) {
+    return { m: d[j] - d[i], linea: subtramo(ruta.trazo, ruta.acc, d[i], d[j]), paradas: j - i };
+  }
+  if (!ruta.circuito) return null;
+  return {
+    m: L - d[i] + d[j],
+    linea: [...subtramo(ruta.trazo, ruta.acc, d[i], L), ...subtramo(ruta.trazo, ruta.acc, 0, d[j]).slice(1)],
+    paradas: ruta.paradas.length - i + j,
+  };
 }

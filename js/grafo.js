@@ -11,6 +11,7 @@
 //  Así el camino óptimo cambia cuando cambia la ciudad, sin tocar el código.
 // ============================================================
 import { distancia, tramo } from './geo.js';
+import { recorrido } from './red.js';
 
 const MAX_ACCESO = 900;      // m caminando hasta/desde un paradero
 const MAX_TRANSBORDO = 400;  // m caminando entre paraderos para cambiar de línea
@@ -85,12 +86,16 @@ export function rutaOptima({ origen, destino, lineas, reportes = [], flota, pasa
     distancia(r.pos, a) < RADIO_REPORTE || distancia(r.pos, b) < RADIO_REPORTE).length * PENALIZACION;
 
   // ---- Aristas de viaje (misma línea, paradero siguiente) ----
+  // En un circuito (ruta oficial ida + vuelta) el último paradero conecta con el primero.
   nodos.forEach((n, u) => {
-    const sig = n.linea.paradas[n.idx + 1];
+    const ps = n.linea.paradas;
+    let v = u + 1, sig = ps[n.idx + 1];
+    if (!sig && n.linea.circuito && ps.length > 2) { v = u - n.idx; sig = ps[0]; }
     if (!sig) return;
-    const m = distancia(n.pos, sig.pos) * FACTOR_CALLE;
+    const r = n.linea.distParadas && recorrido(n.linea, n.idx, v - (u - n.idx));
+    const m = r ? r.m : distancia(n.pos, sig.pos) * FACTOR_CALLE;
     const kmh = n.linea.velocidad || velCombi;
-    arista(u, u + 1, m / ((kmh * 1000) / 60) + penal(n.pos, sig.pos), 'viaje');
+    arista(u, v, m / ((kmh * 1000) / 60) + penal(n.pos, sig.pos), 'viaje');
   });
 
   // ---- Aristas de transbordo y de acceso ----
@@ -125,13 +130,13 @@ export function rutaOptima({ origen, destino, lineas, reportes = [], flota, pasa
   // ---- Reconstruir camino y agrupar por línea ----
   const camino = [];
   for (let x = prev[D]; x !== O && x !== -1; x = prev[x]) camino.unshift(x);
-  const tramos = [];   // { linea, desde, hasta }
+  const tramos = [];   // { linea, desde, hasta, saltos }
   for (const u of camino) {
     const n = nodos[u], t = tramos[tramos.length - 1];
-    if (t && t.linea === n.linea) t.hasta = n.idx;
-    else tramos.push({ linea: n.linea, desde: n.idx, hasta: n.idx });
+    if (t && t.linea === n.linea) { t.hasta = n.idx; t.saltos++; }
+    else tramos.push({ linea: n.linea, desde: n.idx, hasta: n.idx, saltos: 0 });
   }
-  const viajes = tramos.filter((t) => t.hasta > t.desde);
+  const viajes = tramos.filter((t) => t.saltos > 0);
   if (!viajes.length) return null;
 
   const pasos = [], dibujo = [], detalle = [];
@@ -141,10 +146,12 @@ export function rutaOptima({ origen, destino, lineas, reportes = [], flota, pasa
     const caminata = distancia(anterior, a.pos);
     pasos.push({ modo: 'pie', min: minPie(caminata) });
     dibujo.push({ modo: 'pie', linea: [anterior, a.pos] });
+    const rec = l.distParadas && recorrido(l, t.desde, t.hasta);
     let m = 0;
-    for (let k = t.desde; k < t.hasta; k++) m += distancia(l.paradas[k].pos, l.paradas[k + 1].pos) * FACTOR_CALLE;
+    if (rec) m = rec.m;
+    else for (let k = t.desde; k < t.hasta; k++) m += distancia(l.paradas[k].pos, l.paradas[k + 1].pos) * FACTOR_CALLE;
     pasos.push({ modo: 'combi', ruta: l, min: m / (((l.velocidad || velCombi) * 1000) / 60) });
-    dibujo.push({ modo: 'combi', color: l.color, linea: l.trazo?.length ? tramo(l.trazo, a.pos, b.pos) : [a.pos, b.pos] });
+    dibujo.push({ modo: 'combi', color: l.color, linea: rec ? rec.linea : l.trazo?.length ? tramo(l.trazo, a.pos, b.pos) : [a.pos, b.pos] });
     detalle.push(`Toma <b>${l.nombre}</b>${l.comunidad ? ' (ruta de la comunidad)' : ''} en <b>${a.nombre}</b> y baja en <b>${b.nombre}</b>`);
     costo += l.comunidad ? l.tarifa : pasaje;
     anterior = b.pos;

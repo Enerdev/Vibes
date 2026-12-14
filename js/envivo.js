@@ -15,7 +15,7 @@ export class Flota {
         this.unidades.push({
           ruta: r,
           frac: (k + Math.random() * 0.5) / r.unidades,  // posición relativa 0..1
-          dir: k % 2 === 0 ? 1 : -1,
+          dir: r.circuito || k % 2 === 0 ? 1 : -1, // en un circuito todas van en el mismo sentido
           vel: VEL * (0.8 + Math.random() * 0.4),
           espera: 0,
           placa: placa(),
@@ -35,8 +35,12 @@ export class Flota {
       const L = u.ruta.largo || 1;
       const antes = u.frac * L;
       let d = antes + u.dir * u.vel * dt;
-      if (d >= L) { d = L; u.dir = -1; u.espera = 8; }
-      if (d <= 0) { d = 0; u.dir = 1; u.espera = 8; }
+      if (u.ruta.circuito) {
+        if (d >= L) { d -= L; u.espera = 8; } // vuelve al paradero inicial y sigue
+      } else {
+        if (d >= L) { d = L; u.dir = -1; u.espera = 8; }
+        if (d <= 0) { d = 0; u.dir = 1; u.espera = 8; }
+      }
       // breve parada al pasar por un paradero
       for (const dp of u.ruta.distParadas) {
         if ((antes - dp) * (d - dp) < 0) { u.espera = 3; break; }
@@ -58,7 +62,8 @@ export class Flota {
       if (u.ruta !== ruta) continue;
       const d = u.frac * L;
       let falta;
-      if (u.dir === 1) falta = dp >= d ? dp - d : (L - d) + (L - dp);
+      if (ruta.circuito) falta = dp >= d ? dp - d : (L - d) + dp;
+      else if (u.dir === 1) falta = dp >= d ? dp - d : (L - d) + (L - dp);
       else falta = dp <= d ? d - dp : d + dp;
       mejor = Math.min(mejor, falta / u.vel + Math.max(0, u.espera));
     }

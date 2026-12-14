@@ -1,6 +1,7 @@
 // "¿Cómo llego?" — combina caminata, combis (directo o con transbordo), taxi y mototaxi.
 import { TARIFAS, VELOCIDADES } from '../data/puno.js';
-import { distancia, tramo } from './geo.js';
+import { distancia } from './geo.js';
+import { recorrido } from './red.js';
 
 const MAX_CAMINATA = 900;     // m hasta / desde un paradero
 const MAX_TRANSBORDO = 300;   // m entre paraderos para cambiar de línea
@@ -10,20 +11,20 @@ const mPorMin = (kmh) => (kmh * 1000) / 60;
 const caminar = (m) => (m * FACTOR_CALLE) / mPorMin(VELOCIDADES.caminar);
 const redondear = (s) => Math.round(s * 2) / 2;
 
-/** Paradero de la ruta más cercano a un punto. */
-function paradaCercana(ruta, p) {
-  let idx = -1, d = Infinity;
-  ruta.paradas.forEach((s, i) => {
-    const di = distancia(s.pos, p);
-    if (di < d) { d = di; idx = i; }
+/** Paraderos de la ruta a distancia caminable de un punto: [{ idx, d }]. */
+function paradasCerca(ruta, p, max = MAX_CAMINATA) {
+  const res = [];
+  ruta.paradas.forEach((s, idx) => {
+    const d = distancia(s.pos, p);
+    if (d <= max) res.push({ idx, d });
   });
-  return { idx, d };
+  return res;
 }
 
+/** Viaje en combi del paradero i al j, siempre en el sentido de la ruta. */
 function viaje(ruta, i, j) {
-  const m = Math.abs(ruta.distParadas[j] - ruta.distParadas[i]);
-  const linea = tramo(ruta.trazo, ruta.paradas[i].pos, ruta.paradas[j].pos);
-  return { m, min: m / mPorMin(VELOCIDADES.combi), linea };
+  const r = recorrido(ruta, i, j);
+  return r && { m: r.m, min: r.m / mPorMin(VELOCIDADES.combi), linea: r.linea, paradas: r.paradas };
 }
 
 /**
@@ -49,13 +50,21 @@ export function planificar({ origen, destino, rutas, flota, estudiante }) {
     });
   }
 
-  // 2) Combi directa
+  // 2) Combi directa: el mejor par subida/bajada que respete el sentido de la combi
   for (const r of rutas) {
-    const a = paradaCercana(r, origen), b = paradaCercana(r, destino);
-    if (a.idx === b.idx || a.d > MAX_CAMINATA || b.d > MAX_CAMINATA) continue;
-    const v = viaje(r, a.idx, b.idx);
-    const w = espera(r, a.idx);
-    const total = caminar(a.d) + w + v.min + caminar(b.d);
+    const A = paradasCerca(r, origen), B = paradasCerca(r, destino);
+    let mejor = null;
+    for (const a of A) {
+      for (const b of B) {
+        const v = viaje(r, a.idx, b.idx);
+        if (!v) continue;
+        const w = espera(r, a.idx);
+        const total = caminar(a.d) + w + v.min + caminar(b.d);
+        if (!mejor || total < mejor.total) mejor = { a, b, v, w, total };
+      }
+    }
+    if (!mejor) continue;
+    const { a, b, v, w, total } = mejor;
     opciones.push({
       tipo: 'combi', titulo: `Combi ${r.id}`, minutos: total, costo: pasaje, lineas: [r],
       pasos: [
@@ -71,53 +80,80 @@ export function planificar({ origen, destino, rutas, flota, estudiante }) {
       detalle: [
         `Camina a <b>${r.paradas[a.idx].nombre}</b> (${Math.round(caminar(a.d))} min)`,
         `Toma la <b>${r.nombre}</b> · próxima en ~${Math.max(1, Math.round(w))} min`,
-        `Baja en <b>${r.paradas[b.idx].nombre}</b> (${Math.abs(b.idx - a.idx)} paradas)`,
+        `Baja en <b>${r.paradas[b.idx].nombre}</b> (${v.paradas} paradas)`,
         `Camina ${Math.round(caminar(b.d))} min hasta tu destino`,
       ],
     });
   }
 
   // 3) Combi con un transbordo
-  for (const r1 of rutas) {
-    const a = paradaCercana(r1, origen);
-    if (a.d > MAX_CAMINATA) continue;
-    for (const r2 of rutas) {
+  // Para cada línea: mejor forma de llegar a cada paradero desde el origen (subida)
+  // y mejor forma de ir de cada paradero al destino (bajada), respetando el sentido.
+  const llegar = new Map(), salir = new Map();
+  for (const r of rutas) {
+    const A = paradasCerca(r, origen), B = paradasCerca(r, destino);
+    if (A.length) {
+      llegar.set(r, r.paradas.map((_, i) => {
+        let m = null;
+        for (const a of A) {
+          const v = viaje(r, a.idx, i);
+          if (!v) continue;
+          const t = caminar(a.d) + espera(r, a.idx) + v.min;
+          if (!m || t < m.t) m = { t, a, v };
+        }
+        return m;
+      }));
+    }
+    if (B.length) {
+      salir.set(r, r.paradas.map((_, j) => {
+        let m = null;
+        for (const b of B) {
+          const v = viaje(r, j, b.idx);
+          if (!v) continue;
+          const t = v.min + caminar(b.d);
+          if (!m || t < m.t) m = { t, b, v };
+        }
+        return m;
+      }));
+    }
+  }
+  for (const [r1, L1] of llegar) {
+    for (const [r2, S2] of salir) {
       if (r1 === r2) continue;
-      const b = paradaCercana(r2, destino);
-      if (b.d > MAX_CAMINATA) continue;
       let mejor = null;
       r1.paradas.forEach((s1, i) => {
-        if (i === a.idx) return;
+        const x = L1[i];
+        if (!x) return;
         r2.paradas.forEach((s2, j) => {
-          if (j === b.idx) return;
+          const y = S2[j];
+          if (!y) return;
           const dt = distancia(s1.pos, s2.pos);
           if (dt > MAX_TRANSBORDO) return;
-          const v1 = viaje(r1, a.idx, i), v2 = viaje(r2, j, b.idx);
-          const total = caminar(a.d) + espera(r1, a.idx) + v1.min + caminar(dt) + espera(r2, j) + v2.min + caminar(b.d);
-          if (!mejor || total < mejor.total) mejor = { i, j, dt, v1, v2, total };
+          const total = x.t + caminar(dt) + espera(r2, j) + y.t;
+          if (!mejor || total < mejor.total) mejor = { i, j, dt, x, y, total };
         });
       });
       if (!mejor) continue;
-      const { i, j, dt, v1, v2, total } = mejor;
+      const { i, j, dt, x, y, total } = mejor;
       opciones.push({
         tipo: 'transbordo', titulo: `${r1.id} + ${r2.id}`, minutos: total, costo: pasaje * 2, lineas: [r1, r2],
         pasos: [
-          { modo: 'pie', min: caminar(a.d) },
-          { modo: 'combi', ruta: r1, min: v1.min },
-          { modo: 'combi', ruta: r2, min: v2.min },
-          { modo: 'pie', min: caminar(b.d) },
+          { modo: 'pie', min: caminar(x.a.d) },
+          { modo: 'combi', ruta: r1, min: x.v.min },
+          { modo: 'combi', ruta: r2, min: y.v.min },
+          { modo: 'pie', min: caminar(y.b.d) },
         ],
         dibujo: [
-          { modo: 'pie', linea: [origen, r1.paradas[a.idx].pos] },
-          { modo: 'combi', color: r1.color, linea: v1.linea },
+          { modo: 'pie', linea: [origen, r1.paradas[x.a.idx].pos] },
+          { modo: 'combi', color: r1.color, linea: x.v.linea },
           { modo: 'pie', linea: [r1.paradas[i].pos, r2.paradas[j].pos] },
-          { modo: 'combi', color: r2.color, linea: v2.linea },
-          { modo: 'pie', linea: [r2.paradas[b.idx].pos, destino] },
+          { modo: 'combi', color: r2.color, linea: y.v.linea },
+          { modo: 'pie', linea: [r2.paradas[y.b.idx].pos, destino] },
         ],
         detalle: [
-          `Camina a <b>${r1.paradas[a.idx].nombre}</b> y toma la <b>${r1.id}</b>`,
+          `Camina a <b>${r1.paradas[x.a.idx].nombre}</b> y toma la <b>${r1.id}</b>`,
           `Baja en <b>${r1.paradas[i].nombre}</b>${dt > 20 ? `, camina ${Math.round(caminar(dt))} min` : ''} y toma la <b>${r2.id}</b> en <b>${r2.paradas[j].nombre}</b>`,
-          `Baja en <b>${r2.paradas[b.idx].nombre}</b> y camina ${Math.round(caminar(b.d))} min`,
+          `Baja en <b>${r2.paradas[y.b.idx].nombre}</b> y camina ${Math.round(caminar(y.b.d))} min`,
         ],
       });
     }

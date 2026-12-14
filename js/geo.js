@@ -51,6 +51,14 @@ export function indiceCercano(linea, p) {
   return best;
 }
 
+/** Parte de la polilínea entre las distancias d1 <= d2 (m) medidas sobre ella. */
+export function subtramo(linea, acc, d1, d2) {
+  const out = [puntoEn(linea, acc, d1).pos];
+  for (let i = 0; i < linea.length; i++) if (acc[i] > d1 && acc[i] < d2) out.push(linea[i]);
+  out.push(puntoEn(linea, acc, d2).pos);
+  return out;
+}
+
 /** Tramo de la polilínea entre los vértices más cercanos a a y b */
 export function tramo(linea, a, b) {
   const i = indiceCercano(linea, a);

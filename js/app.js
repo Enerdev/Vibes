@@ -124,10 +124,16 @@ function tagLinea(r, cls = 'linea-tag') {
   return `<span class="${cls}" style="background:${r.color}">${r.id}</span>`;
 }
 
+/** Próxima llegada de la línea r al paradero p (puede pasar por él en la ida y en la vuelta). */
+function etaParadero(r, p) {
+  let mejor = Infinity;
+  r.paradas.forEach((x, idx) => { if (x.id === p.id) mejor = Math.min(mejor, st.flota.eta(r, idx)); });
+  return mejor;
+}
+
 function popupParadero(p) {
   const etas = p.lineas.map((r) => {
-    const idx = r.paradas.findIndex((x) => x.id === p.id);
-    const eta = st.flota.eta(r, idx);
+    const eta = etaParadero(r, p);
     return `<span><i style="background:${r.color}">${r.id}</i> llega en ~${Math.max(1, Math.round(eta))} min</span>`;
   }).join('');
   return `<b>🚏 ${p.nombre}</b><div class="pop-eta">${etas}</div>
@@ -239,8 +245,27 @@ $('#btn-ir-puerto').onclick = () => {
 };
 
 // ---------------- Explorar ----------------
+const sinTildes = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const textoRuta = new WeakMap();
+function coincideRuta(r, q) {
+  if (!q) return true;
+  if (!textoRuta.has(r)) {
+    const it = r.itinerario ? [...r.itinerario.ida, ...r.itinerario.vuelta].join(' ') : '';
+    textoRuta.set(r, sinTildes(`${r.id} ${r.codigo || ''} ${r.nombre} ${r.empresa || ''} ${it}`));
+  }
+  const t = textoRuta.get(r);
+  return sinTildes(q).split(/\s+/).filter(Boolean).every((w) => t.includes(w));
+}
+$('#filtro-rutas').addEventListener('input', () => renderRutas());
+
 function renderRutas() {
-  $('#lista-rutas').innerHTML = st.rutas.map((r) => `
+  const q = $('#filtro-rutas').value.trim();
+  const visibles = st.rutas.filter((r) => coincideRuta(r, q));
+  if (!visibles.length) {
+    $('#lista-rutas').innerHTML = '<p class="muted">Ninguna ruta coincide con la búsqueda.</p>';
+    return;
+  }
+  $('#lista-rutas').innerHTML = visibles.map((r) => `
     <button class="card ${st.rutaSel === r ? 'sel' : ''}" data-ruta="${r.id}">
       ${tagLinea(r)}
       <div class="grow"><div class="titulo">${r.nombre.split('·')[1].trim()}</div>
@@ -259,7 +284,7 @@ function renderCercanos() {
     .sort((a, b) => a.d - b.d).slice(0, 4);
   $('#lista-cercanos').innerHTML = cerca.map(({ p, d }) => {
     const proximas = p.lineas.map((r) => {
-      const eta = st.flota.eta(r, r.paradas.findIndex((x) => x.id === p.id));
+      const eta = etaParadero(r, p);
       return `${tagLinea(r, 'paso')} ${Math.max(1, Math.round(eta))}′`;
     }).join(' ');
     return `<button class="card" data-parada="${p.id}">
