@@ -5,14 +5,19 @@ lanchas del Lago Titicaca y reportes de la comunidad en tiempo real.
 
 **🌐 Proyecto publicado:** https://vibes.lapreperu.com (HTTPS, con base de datos conectada).
 
-> ⚠️ **Datos de demostración.** Las rutas, coordenadas, horarios y tarifas de
-> `data/puno.js` son aproximados. El siguiente paso del equipo es levantarlos en campo.
+> 🚌 **Rutas oficiales.** Las 47 rutas urbanas de combi salen del *Plan Regulador de Rutas
+> de Transporte Público* de la Municipalidad Provincial de Puno (Ord. 326-2012), con su
+> itinerario calle por calle; el trazo se reconstruyó con OpenStreetMap (ODbL) + OSRM
+> (`data/rutas-oficiales.js`). El plan es de 2011-2012: validar en campo.
+>
+> ⚠️ Lugares, horarios, tarifas, mototaxis y lanchas de `data/puno.js` siguen siendo
+> aproximados (demo).
 
 ## Qué hace el MVP
 
 | Módulo | Descripción |
 |---|---|
-| 🗺️ **Mapa de rutas** | 4 líneas de combi con paraderos. Los trazos se ajustan a las calles reales usando OSRM (y quedan guardados en el navegador). |
+| 🗺️ **Mapa de rutas** | 47 rutas oficiales de combi (RTU-01 a RTU-50) con empresa, frecuencia y paraderos en las intersecciones del itinerario; trazos por calles reales. |
 | 📡 **En vivo** | Combis moviéndose en el mapa y tiempo estimado de llegada a cada paradero (simulación; en producción vendría del GPS). |
 | 🧭 **¿Cómo llego?** | Compara caminar, combi directa, combi con transbordo, taxi y mototaxi: tiempo, costo y pasos. Incluye medio pasaje estudiantil. |
 | ⛵ **Lago** | Estado del lago con viento real (Open-Meteo) y próximas salidas a Uros, Taquile y Amantaní. |
@@ -42,7 +47,8 @@ para que funcionen la ubicación y el modo offline.
 ```
 index.html            Interfaz
 css/app.css           Estilos (desktop = panel lateral, móvil = hoja inferior)
-data/puno.js          ⭐ Todos los datos: lugares, rutas, tarifas, lanchas, interprovincial
+data/puno.js          ⭐ Datos: lugares, tarifas, lanchas, interprovincial
+data/rutas-oficiales.js  47 rutas del Plan Regulador municipal (generado)
 js/app.js             Mapa, capas y pantallas
 js/red.js             Red de rutas + trazos por calles (OSRM)
 js/planificador.js    Algoritmo de "¿Cómo llego?"

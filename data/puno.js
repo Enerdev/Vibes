@@ -52,30 +52,10 @@ export const LUGARES = [
   { id: 'jayllihuaya',nombre: 'Jayllihuaya',                   pos: [-15.8850, -69.9930], tipo: 'barrio' },
 ];
 
-// ---------- Rutas de combis (DEMO) ----------
-// Las paradas van en orden de recorrido (ida). La vuelta usa el mismo trazo.
-export const RUTAS = [
-  {
-    id: 'L1', nombre: 'Línea 1 · Alto Puno ⇄ Salcedo', color: '#ff3d7f',
-    frecuencia: 6, horario: '05:30 – 21:30', unidades: 4,
-    paradas: ['altopuno', 'chanu', 'tzonal', 'hospital', 'mcentral', 'pino', 'bellavista', 'huascar', 'salcedo'],
-  },
-  {
-    id: 'L2', nombre: 'Línea 2 · UNA ⇄ Jayllihuaya', color: '#ffc531',
-    frecuencia: 8, horario: '06:00 – 21:00', unidades: 3,
-    paradas: ['una', 'estadio', 'tterrestre', 'pino', 'bellavista', 'salcedo', 'jayllihuaya'],
-  },
-  {
-    id: 'L3', nombre: 'Línea 3 · Llavini ⇄ Puerto', color: '#22d3a6',
-    frecuencia: 10, horario: '06:00 – 20:00', unidades: 3,
-    paradas: ['llavini', 'arco', 'plaza', 'mcentral', 'tterrestre', 'puerto'],
-  },
-  {
-    id: 'L4', nombre: 'Línea 4 · Alto Puno ⇄ Huáscar', color: '#8b7bff',
-    frecuencia: 9, horario: '05:45 – 21:00', unidades: 3,
-    paradas: ['altopuno', 'tzonal', 'una', 'estadio', 'hospital', 'plaza', 'pino', 'huascar'],
-  },
-];
+// ---------- Rutas de combis (OFICIALES) ----------
+// Las 47 rutas urbanas del Plan Regulador de Rutas de la Municipalidad
+// Provincial de Puno, con trazo por calles. Ver data/rutas-oficiales.js.
+export { RUTAS_OFICIALES as RUTAS, RUTAS_FUENTE } from './rutas-oficiales.js';
 
 // ---------- Paraderos de mototaxi y taxi (DEMO) ----------
 export const PARADEROS_EXTRA = [

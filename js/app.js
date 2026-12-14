@@ -244,7 +244,7 @@ function renderRutas() {
     <button class="card ${st.rutaSel === r ? 'sel' : ''}" data-ruta="${r.id}">
       ${tagLinea(r)}
       <div class="grow"><div class="titulo">${r.nombre.split('·')[1].trim()}</div>
-        <div class="sub">${r.horario} · cada ~${r.frecuencia} min · ${r.paradas.length} paraderos</div></div>
+        <div class="sub">${r.empresa ? `Emp. ${r.empresa} · ` : ''}cada ~${r.frecuencia} min · ${r.paradas.length} paraderos</div></div>
       <div class="der"><strong>${formatoDistancia(r.largo)}</strong><small>recorrido</small></div>
     </button>`).join('');
   $$('#lista-rutas [data-ruta]').forEach((b) => {

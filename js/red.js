@@ -2,9 +2,18 @@
 import { LUGARES, RUTAS } from '../data/puno.js';
 import { distancia, acumuladas } from './geo.js';
 
+// Lugares conocidos + paraderos de las rutas oficiales (las rutas traen sus
+// paraderos como objetos { id, nombre, pos }; los ids se comparten entre
+// líneas que pasan por la misma intersección, lo que permite transbordos).
 export const lugarPorId = Object.fromEntries(LUGARES.map((l) => [l.id, l]));
+for (const r of RUTAS) {
+  for (const p of r.paradas) {
+    if (typeof p === 'object' && !lugarPorId[p.id]) lugarPorId[p.id] = { tipo: 'paradero', ...p };
+  }
+}
+const paradaDe = (p) => (typeof p === 'object' ? lugarPorId[p.id] : lugarPorId[p]);
 
-const CACHE_KEY = 'vibes:trazos:v1';
+const CACHE_KEY = 'vibes:trazos:v2';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 
 function leerCache() {
@@ -47,7 +56,7 @@ function ubicarParadas(trazo, acc, paradas) {
 }
 
 function armarRuta(def, trazo, porCalles) {
-  const paradas = def.paradas.map((id) => lugarPorId[id]);
+  const paradas = def.paradas.map(paradaDe);
   const acc = acumuladas(trazo);
   return {
     ...def,
@@ -67,8 +76,10 @@ function armarRuta(def, trazo, porCalles) {
 export function cargarRed(alMejorar) {
   const cache = leerCache();
   const rutas = RUTAS.map((def) => {
+    // Rutas oficiales: el trazo por calles ya viene generado en data/rutas-oficiales.js
+    if (def.trazo?.length) return armarRuta(def, def.trazo, true);
     const enCache = cache[def.id];
-    const puntos = def.paradas.map((id) => lugarPorId[id].pos);
+    const puntos = def.paradas.map((p) => paradaDe(p).pos);
     return enCache ? armarRuta(def, enCache, true) : armarRuta(def, puntos, false);
   });
 
