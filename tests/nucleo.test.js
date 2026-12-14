@@ -94,3 +94,14 @@ test('grafo con la red oficial: encuentra un camino real', () => {
   const r = rutaOptima({ origen: lugarPorId.plaza.pos, destino: lugarPorId.salcedo.pos, lineas: red });
   assert.ok(r && Number.isFinite(r.minutos) && r.minutos < 120);
 });
+
+test('Línea 30 Aroma (ex RTU-12B) llega hasta Rosario Qoñiri en Jayllihuaya', () => {
+  const l30 = red.find((r) => r.id === '30');
+  assert.ok(l30, 'debe existir la Línea 30');
+  assert.equal(l30.codigo, 'RTU-12B');
+  assert.equal(l30.empresa, 'Aroma');
+  assert.ok(!red.some((r) => r.id === '12B'), 'ya no debe listarse como 12B');
+  const fin = [-15.8713, -69.9822]; // Av. Muñoz Nájar / Jr. Nuestra Señora del Rosario
+  const cerca = Math.min(...l30.trazo.map((p) => distancia(p, fin)));
+  assert.ok(cerca < 80, `el trazo pasa a ${Math.round(cerca)} m de Rosario Qoñiri`);
+});

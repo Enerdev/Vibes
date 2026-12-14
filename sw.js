@@ -1,5 +1,5 @@
 // Service worker: la app abre aunque no haya señal (modo offline básico).
-const VERSION = 'vibes-v12';
+const VERSION = 'vibes-v13';
 const APP = [
   './', 'index.html', 'css/app.css', 'css/tema.css', 'manifest.webmanifest', 'img/icon.svg',
   'js/app.js', 'js/geo.js', 'js/red.js', 'js/envivo.js', 'js/planificador.js', 'js/reportes.js', 'js/lago.js', 'js/registro.js', 'js/grafo.js', 'js/osm.js', 'js/usuario.js', 'js/api.js',

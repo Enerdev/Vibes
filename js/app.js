@@ -2,7 +2,7 @@
 //  Vibes · Muévete por Puno — aplicación principal
 // ============================================================
 import { CIUDAD, LUGARES, PARADEROS_EXTRA, LAGO, INTERPROVINCIAL, TIPOS_REPORTE, TARIFAS } from '../data/puno.js';
-import { distancia, longitud, formatoDistancia, formatoMinutos } from './geo.js';
+import { distancia, longitud, formatoDistancia, formatoMinutos, acumuladas, puntoEn } from './geo.js';
 import { cargarRed, paraderos as calcularParaderos, lugarPorId } from './red.js';
 import { Flota } from './envivo.js';
 import { planificar } from './planificador.js';
@@ -97,10 +97,49 @@ function encuadrar(bounds, maxZoom = 16) {
 const icono = (html, cls = '', size = [32, 32]) =>
   L.divIcon({ html, className: cls, iconSize: size, iconAnchor: [size[0] / 2, size[1] / 2] });
 
+// ---------------- Filtro de líneas (qué líneas se ven en el mapa) ----------------
+const CLAVE_VIS = 'vibes:lineas-visibles';
+st.visibles = null; // Set con los ids visibles; null = todas
+try {
+  const v = JSON.parse(localStorage.getItem(CLAVE_VIS));
+  if (Array.isArray(v)) st.visibles = new Set(v);
+} catch { /* sin almacenamiento */ }
+const marcada = (r) => !st.visibles || st.visibles.has(r.id);
+const esVisible = (r) => marcada(r) || st.rutaSel === r;
+
+function cambiarVisibles(ids) {
+  st.visibles = ids && ids.size === st.rutas.length ? null : ids;
+  try {
+    if (st.visibles) localStorage.setItem(CLAVE_VIS, JSON.stringify([...st.visibles]));
+    else localStorage.removeItem(CLAVE_VIS);
+  } catch { /* */ }
+  if (st.rutaSel && !marcada(st.rutaSel)) st.rutaSel = null;
+  dibujarRutas();
+  dibujarParaderos();
+  actualizarBuses();
+  renderRutas();
+}
+
+// ---------------- Sentido de viaje: flechas sobre el trazo ----------------
+/** Agrega flechas que indican el sentido de la combi cada `cada` metros. */
+function flechas(linea, color, cada, capa) {
+  if (!linea || linea.length < 2) return;
+  const acc = acumuladas(linea), total = acc[acc.length - 1];
+  for (let d = Math.min(cada / 2, total / 2); d < total; d += cada) {
+    const { pos, angulo } = puntoEn(linea, acc, d);
+    L.marker(pos, {
+      icon: L.divIcon({ html: `<div class="flecha" style="--c:${color};transform:rotate(${angulo.toFixed(0)}deg)"></div>`, className: 'flecha-ico', iconSize: [16, 16], iconAnchor: [8, 8] }),
+      interactive: false, keyboard: false, flecha: true,
+    }).addTo(capa);
+  }
+}
+
 // ---------------- Rutas de combi ----------------
 function dibujarRutas() {
   capas.rutas.clearLayers();
-  for (const r of st.rutas) {
+  const lista = st.rutas.filter(esVisible);
+  const pocas = lista.length <= 6;
+  for (const r of lista) {
     const sel = st.rutaSel === r;
     const atenuar = st.rutaSel && !sel;
     L.polyline(r.trazo, { color: r.color, weight: sel ? 16 : 11, opacity: atenuar ? 0.03 : 0.16, interactive: false })
@@ -109,12 +148,16 @@ function dibujarRutas() {
       .on('click', () => seleccionarRuta(r))
       .bindTooltip(r.nombre, { sticky: true })
       .addTo(capas.rutas);
+    if (sel) flechas(r.trazo, r.color, 300, capas.rutas);
+    else if (pocas && !st.rutaSel) flechas(r.trazo, r.color, 700, capas.rutas);
   }
 }
 
 function seleccionarRuta(r) {
   st.rutaSel = st.rutaSel === r ? null : r;
   dibujarRutas();
+  dibujarParaderos();
+  actualizarBuses();
   renderRutas();
   if (st.rutaSel) encuadrar(L.latLngBounds(r.trazo));
 }
@@ -132,7 +175,7 @@ function etaParadero(r, p) {
 }
 
 function popupParadero(p) {
-  const etas = p.lineas.map((r) => {
+  const etas = p.lineas.filter(esVisible).map((r) => {
     const eta = etaParadero(r, p);
     return `<span><i style="background:${r.color}">${r.id}</i> llega en ~${Math.max(1, Math.round(eta))} min</span>`;
   }).join('');
@@ -143,6 +186,7 @@ function popupParadero(p) {
 function dibujarParaderos() {
   capas.paraderos.clearLayers();
   for (const p of st.paraderos) {
+    if (!p.lineas.some(esVisible)) continue;
     const m = L.marker(p.pos, { icon: icono('<div class="mk-parada"></div>', '', [14, 14]) })
       .bindPopup(() => popupParadero(p))
       .bindTooltip(p.nombre, { direction: 'top', offset: [0, -8] });
@@ -170,14 +214,24 @@ function iniciarEnVivo() {
       .addTo(capas.envivo);
     marcadoresBus.set(u, m);
   }
+  actualizarBuses();
   const loop = () => {
     st.flota.paso();
     if (map.hasLayer(capas.envivo)) {
-      for (const [u, m] of marcadoresBus) m.setLatLng(st.flota.posicion(u).pos);
+      for (const [u, m] of marcadoresBus) if (capas.envivo.hasLayer(m)) m.setLatLng(st.flota.posicion(u).pos);
     }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+}
+
+/** Muestra solo las combis de las líneas visibles. */
+function actualizarBuses() {
+  for (const [u, m] of marcadoresBus) {
+    const ver = esVisible(u.ruta);
+    if (ver && !capas.envivo.hasLayer(m)) capas.envivo.addLayer(m);
+    if (!ver && capas.envivo.hasLayer(m)) capas.envivo.removeLayer(m);
+  }
 }
 
 // ---------------- Lago ----------------
@@ -258,23 +312,58 @@ function coincideRuta(r, q) {
 }
 $('#filtro-rutas').addEventListener('input', () => renderRutas());
 
+/** Ida y vuelta de la línea seleccionada (calles del itinerario oficial). */
+function sentidoRuta(r) {
+  if (!r.itinerario) return '';
+  const [desde, hasta] = r.nombre.split('·')[1].split('⇄').map((x) => x.trim());
+  const lista = (calles) => calles.map((c) => escapar(c)).join(' → ');
+  const vuelta = r.itinerario.vuelta.length
+    ? `<p><b>↩ Vuelta</b> ${escapar(hasta || '')} → ${escapar(desde || '')}</p><p class="calles">${lista(r.itinerario.vuelta)}</p>`
+    : '';
+  return `<div class="sentido">
+      <p><b>➜ Ida</b> ${escapar(desde || '')}${hasta ? ' → ' + escapar(hasta) : ' (circuito)'}</p><p class="calles">${lista(r.itinerario.ida)}</p>
+      ${vuelta}
+      <p class="muted">Las flechas del mapa marcan el sentido en que circula la combi.${r.nota ? ' ' + escapar(r.nota) : ''}</p>
+    </div>`;
+}
+
 function renderRutas() {
   const q = $('#filtro-rutas').value.trim();
-  const visibles = st.rutas.filter((r) => coincideRuta(r, q));
-  if (!visibles.length) {
-    $('#lista-rutas').innerHTML = '<p class="muted">Ninguna ruta coincide con la búsqueda.</p>';
-    return;
+  const lista = st.rutas.filter((r) => coincideRuta(r, q));
+  const n = st.rutas.filter(marcada).length;
+  const acciones = `<div class="filtro-acciones">
+      <span>${n} de ${st.rutas.length} líneas en el mapa</span>
+      <button data-vis-todas>Todas</button><button data-vis-ninguna>Ninguna</button>
+      ${q && lista.length ? '<button data-vis-estas title="Mostrar solo las líneas de la búsqueda">Solo estas</button>' : ''}
+    </div>`;
+  if (!lista.length) {
+    $('#lista-rutas').innerHTML = acciones + '<p class="muted">Ninguna ruta coincide con la búsqueda.</p>';
+  } else {
+    $('#lista-rutas').innerHTML = acciones + lista.map((r) => `
+    <div class="fila-ruta ${marcada(r) ? '' : 'oculta'}">
+      <label class="vis" title="Mostrar u ocultar en el mapa"><input type="checkbox" data-vis="${r.id}" ${marcada(r) ? 'checked' : ''} /></label>
+      <button class="card ${st.rutaSel === r ? 'sel' : ''}" data-ruta="${r.id}">
+        ${tagLinea(r)}
+        <div class="grow"><div class="titulo">${r.nombre.split('·')[1].trim()}</div>
+          <div class="sub">${r.empresa ? `Emp. ${r.empresa} · ` : ''}cada ~${r.frecuencia} min · ${r.paradas.length} paraderos</div></div>
+        <div class="der"><strong>${formatoDistancia(r.largo)}</strong><small>recorrido</small></div>
+      </button>
+    </div>${st.rutaSel === r ? sentidoRuta(r) : ''}`).join('');
   }
-  $('#lista-rutas').innerHTML = visibles.map((r) => `
-    <button class="card ${st.rutaSel === r ? 'sel' : ''}" data-ruta="${r.id}">
-      ${tagLinea(r)}
-      <div class="grow"><div class="titulo">${r.nombre.split('·')[1].trim()}</div>
-        <div class="sub">${r.empresa ? `Emp. ${r.empresa} · ` : ''}cada ~${r.frecuencia} min · ${r.paradas.length} paraderos</div></div>
-      <div class="der"><strong>${formatoDistancia(r.largo)}</strong><small>recorrido</small></div>
-    </button>`).join('');
   $$('#lista-rutas [data-ruta]').forEach((b) => {
     b.onclick = () => seleccionarRuta(st.rutas.find((r) => r.id === b.dataset.ruta));
   });
+  $$('#lista-rutas [data-vis]').forEach((c) => {
+    c.onchange = () => {
+      const ids = new Set(st.rutas.filter(marcada).map((r) => r.id));
+      if (c.checked) ids.add(c.dataset.vis); else ids.delete(c.dataset.vis);
+      cambiarVisibles(ids);
+    };
+  });
+  const boton = (sel, fn) => { const el = $(sel); if (el) el.onclick = fn; };
+  boton('#lista-rutas [data-vis-todas]', () => cambiarVisibles(null));
+  boton('#lista-rutas [data-vis-ninguna]', () => cambiarVisibles(new Set()));
+  boton('#lista-rutas [data-vis-estas]', () => cambiarVisibles(new Set(lista.map((r) => r.id))));
 }
 
 function renderCercanos() {
@@ -462,7 +551,7 @@ function elegirOpcion(i, mover = true) {
     b.classList.toggle('sel', sel);
     $('.detalle', b).hidden = !sel;
   });
-  capaPlan.eachLayer((l) => { if (l instanceof L.Polyline) capaPlan.removeLayer(l); });
+  capaPlan.eachLayer((l) => { if (l instanceof L.Polyline || l.options.flecha) capaPlan.removeLayer(l); });
   const o = st.opciones[i];
   const todas = [];
   for (const seg of o.dibujo) {
@@ -475,6 +564,7 @@ function elegirOpcion(i, mover = true) {
     }[seg.modo];
     if (seg.modo === 'combi') L.polyline(seg.linea, { color: '#000', weight: 13, opacity: 0.35 }).addTo(capaPlan);
     L.polyline(seg.linea, { ...estilo, lineCap: 'round' }).addTo(capaPlan);
+    if (seg.modo === 'combi') flechas(seg.linea, seg.color, 250, capaPlan);
   }
   if (mover) encuadrar(L.latLngBounds(todas).pad(0.1));
 }
@@ -1074,6 +1164,10 @@ function iniciar() {
     if (st.origen && st.destino) calcular();
   });
   st.paraderos = calcularParaderos(st.rutas);
+  if (st.visibles) { // descartar ids guardados de líneas que ya no existen
+    const ok = new Set([...st.visibles].filter((id) => st.rutas.some((r) => r.id === id)));
+    st.visibles = ok.size || !st.visibles.size ? ok : null;
+  }
   iniciarEnVivo();
   dibujarRutas();
   dibujarParaderos();

@@ -362,3 +362,24 @@ body.claro .leaflet-control-attribution { background: rgba(255, 255, 255, .7) !i
 .cu-fav button:first-child { flex: 1; text-align: left; padding: 9px 12px; border-radius: 10px; background: var(--card); }
 .cu-fav button:last-child { padding: 0 12px; border-radius: 10px; background: var(--card); color: var(--muted); }
 .mini-guardar { float: right; font-size: 11px; text-transform: none; letter-spacing: 0; padding: 3px 8px; border-radius: 8px; background: var(--card); color: var(--gold); }
+
+/* ---------- Filtro de líneas y sentido de viaje ---------- */
+.filtro-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.filtro-acciones span { flex: 1; min-width: 140px; }
+.filtro-acciones button { padding: 5px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); font-size: 12px; }
+.filtro-acciones button:hover { background: var(--card-hover); }
+.fila-ruta { display: flex; align-items: stretch; gap: 6px; }
+.fila-ruta .card { flex: 1; min-width: 0; }
+.fila-ruta.oculta .card { opacity: .45; }
+.fila-ruta .vis { display: grid; place-items: center; padding: 0 4px; cursor: pointer; }
+.fila-ruta .vis input { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.sentido { margin: -2px 0 4px 32px; padding: 10px 12px; border-radius: 12px; background: var(--card); font-size: 13px; line-height: 1.45; }
+.sentido p { margin: 0 0 4px; }
+.sentido .calles { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.flecha-ico { pointer-events: none; }
+.flecha {
+  width: 0; height: 0; margin: 1px auto 0;
+  border-left: 6px solid transparent; border-right: 6px solid transparent;
+  border-bottom: 12px solid var(--c, #fff);
+  filter: drop-shadow(0 0 1.5px #0b1020) drop-shadow(0 0 1px #0b1020);
+}
