@@ -118,8 +118,7 @@ SELECT dia,
 FROM estadisticas GROUP BY dia ORDER BY dia DESC LIMIT 30;
 ```
 
-Las páginas `privacidad.html` y `terminos.html` cumplen la Ley 29733; antes de difundir la app,
-reemplaza en ambas el texto **[correo de contacto del equipo]**.
+Las páginas `privacidad.html` y `terminos.html` siguen la Ley 29733.
 
 ## Documentación
 
