@@ -12,7 +12,8 @@ const PRECISION_MAX = 35;   // m: se descartan lecturas GPS peores (en el lago s
 const PASO_MIN = 8;         // m: ignora puntos casi iguales (vehículo detenido)
 const TOLERANCIA = 8;       // m: simplificación Douglas–Peucker
 const UMBRAL_SIMILAR = 0.7; // 70 % de puntos a menos de 60 m en ambos sentidos
-const CONFIRMADA = 2;       // confirmaciones para considerar la ruta validada
+const CONFIRMADA = 3;       // confirmaciones de personas distintas para considerar la ruta validada
+const KEY_DENUNCIADAS = 'vibes:denunciadas:v1';
 
 export const TIPOS = {
   combi: { emoji: '🚐', label: 'Combi', color: '#22c55e' },
@@ -65,38 +66,57 @@ function leer() {
 function guardar(lista) {
   try { localStorage.setItem(KEY, JSON.stringify(lista)); } catch { /* sin almacenamiento */ }
 }
+function denunciadas() {
+  try { return new Set(JSON.parse(localStorage.getItem(KEY_DENUNCIADAS)) || []); } catch { return new Set(); }
+}
 
 export class RutasComunidad {
-  constructor() { this.lista = leer(); }
+  constructor() { this.lista = leer(); this.denunciadas = denunciadas(); }
 
   /** Guarda una ruta nueva o, si ya existe una parecida del mismo tipo, suma una confirmación. */
   agregar(ruta) {
     const igual = this.lista.find((r) => r.tipo === ruta.tipo &&
       similitud(ruta.trazo, r.trazo) >= UMBRAL_SIMILAR && similitud(r.trazo, ruta.trazo) >= UMBRAL_SIMILAR);
     if (igual) {
-      igual.confirmaciones += 1;
-      guardar(this.lista);
-      this.alCambiar?.('confirmar', igual);
+      this.confirmar(igual.id);   // una sola vez por celular
       return { ruta: igual, nueva: false };
     }
-    const r = { ...ruta, id: 'c' + Date.now().toString(36), confirmaciones: 1, creado: Date.now() };
+    const r = { ...ruta, id: 'c' + Date.now().toString(36), confirmaciones: 1, creado: Date.now(), yoConfirme: true };
     this.lista.push(r);
     guardar(this.lista);
     this.alCambiar?.('nueva', r);
     return { ruta: r, nueva: true };
   }
 
+  /** Suma una confirmación de este celular. Devuelve false si ya la había confirmado. */
   confirmar(id) {
     const r = this.lista.find((x) => x.id === id);
-    if (r) { r.confirmaciones += 1; guardar(this.lista); this.alCambiar?.('confirmar', r); }
-    return r;
+    if (!r || r.yoConfirme) return false;
+    r.confirmaciones += 1;
+    r.yoConfirme = true;
+    guardar(this.lista);
+    this.alCambiar?.('confirmar', r);
+    return true;
   }
 
-  /** Une las rutas del servidor con las locales (el servidor manda en las confirmaciones). */
-  fusionar(remotas) {
+  /** Denuncia una ruta: desaparece de este celular y se avisa al servidor. */
+  denunciar(id) {
+    this.denunciadas.add(id);
+    try { localStorage.setItem(KEY_DENUNCIADAS, JSON.stringify([...this.denunciadas])); } catch { /* */ }
+    this.lista = this.lista.filter((x) => x.id !== id);
+    guardar(this.lista);
+    this.alCambiar?.('denunciar', { id });
+  }
+
+  /** Une las rutas del servidor con las locales. El servidor manda en las
+   *  confirmaciones y en lo que la moderación ocultó o borró. */
+  fusionar(remotas, ocultas = []) {
+    const fuera = new Set([...ocultas, ...this.denunciadas]);
+    this.lista = this.lista.filter((x) => !fuera.has(x.id));
     for (const rr of remotas) {
+      if (fuera.has(rr.id)) continue;
       const local = this.lista.find((x) => x.id === rr.id);
-      if (local) local.confirmaciones = Math.max(local.confirmaciones, rr.confirmaciones);
+      if (local) { local.confirmaciones = rr.confirmaciones; local.aprobada = rr.aprobada; }
       else this.lista.push(rr);
     }
     guardar(this.lista);

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { distancia } from '../js/geo.js';
-import { simplificar, similitud } from '../js/registro.js';
+import { simplificar, similitud, RutasComunidad, CONFIRMACIONES_VALIDADA } from '../js/registro.js';
+import { Reportes } from '../js/reportes.js';
 import { rutaOptima } from '../js/grafo.js';
 
 test('distancia haversine: 0.001° de latitud ≈ 111 m', () => {
@@ -104,4 +105,32 @@ test('Línea 30 Aroma (ex RTU-12B) llega hasta Rosario Qoñiri en Jayllihuaya', 
   const fin = [-15.8713, -69.9822]; // Av. Muñoz Nájar / Jr. Nuestra Señora del Rosario
   const cerca = Math.min(...l30.trazo.map((p) => distancia(p, fin)));
   assert.ok(cerca < 80, `el trazo pasa a ${Math.round(cerca)} m de Rosario Qoñiri`);
+});
+
+test('confianza: un celular confirma una ruta una sola vez y la denuncia la quita', () => {
+  const c = new RutasComunidad();
+  const enviados = [];
+  c.alCambiar = (accion, r) => enviados.push([accion, r.id]);
+  const { ruta } = c.agregar({ nombre: 'Prueba', tipo: 'combi', tarifa: 1, velocidad: 15, trazo: [[-15.84, -70.02], [-15.85, -70.03]], paradas: [] });
+  assert.equal(c.confirmar(ruta.id), false, 'quien la grabó ya cuenta como confirmación');
+  c.fusionar([{ ...ruta, id: 'otra', confirmaciones: 2, yoConfirme: undefined }]);
+  assert.equal(c.confirmar('otra'), true);
+  assert.equal(c.confirmar('otra'), false);
+  assert.equal(CONFIRMACIONES_VALIDADA, 3);
+  c.denunciar('otra');
+  c.fusionar([{ ...ruta, id: 'otra', confirmaciones: 3 }], ['x']);
+  assert.ok(!c.lista.some((r) => r.id === 'otra'), 'lo denunciado no vuelve con la sincronización');
+  c.fusionar([], [ruta.id]);
+  assert.equal(c.lista.length, 0, 'lo ocultado por moderación se borra del celular');
+  assert.deepEqual(enviados.map((e) => e[0]), ['nueva', 'confirmar', 'denunciar']);
+});
+
+test('confianza: un voto por celular en cada reporte', () => {
+  const rep = new Reportes();
+  const r = rep.agregar({ tipo: 'bloqueo', pos: [-15.84, -70.02], texto: '' });
+  assert.equal(rep.votar(r.id, 'sigue'), true);
+  assert.equal(rep.votar(r.id, 'yaNo'), false);
+  rep.denunciar(r.id);
+  rep.fusionar([{ ...r, miVoto: undefined }]);
+  assert.ok(!rep.lista.some((x) => x.id === r.id));
 });

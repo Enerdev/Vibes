@@ -16,13 +16,16 @@
 //  POST ?r=perfil  (Bearer)   → guardar favoritos y filtros
 //  POST ?r=salir   (Bearer)   → cerrar sesión (invalida el token)
 //  POST ?r=evento             → contar un uso (visita, planificar…), sin cookies
+//  POST ?r=denunciar          → denunciar una ruta o reporte (3 personas = se oculta)
+//  GET  ?r=moderacion (admin) → rutas y reportes por revisar
+//  POST ?r=moderar    (admin) → aprobar, ocultar o borrar
 //
 //  Seguridad: consultas preparadas (sin inyección SQL), PIN con bcrypt,
 //  validación de tipos y tamaños, errores sin detalles internos,
 //  límite de peticiones por huella anónima de IP, bloqueo de la cuenta
 //  tras 5 PIN fallidos, tokens guardados como SHA-256 que vencen a los
 //  30 días, y una sola confirmación o voto por persona.
-//  Requiere la migración database/migracion-001-seguridad.sql.
+//  Requiere las migraciones database/migracion-001 y 002.
 // ============================================================
 declare(strict_types=1);
 
@@ -34,6 +37,9 @@ const VOTOS_PARA_QUITAR = 3;
 const TIPOS_RUTA = ['combi', 'mototaxi', 'lancha'];
 const TIPOS_REPORTE = ['accidente', 'bloqueo', 'obra', 'clima', 'trafico', 'otro'];
 const EVENTOS_CLIENTE = ['visita', 'planificar'];   // reporte, grabar_ruta y registro los cuenta el servidor al guardar
+const DENUNCIAS_PARA_OCULTAR = 3;
+const MOTIVOS = ['falsa', 'duplicada', 'ofensiva', 'spam', 'otro'];
+const ACCIONES = ['aprobar', 'ocultar', 'borrar'];
 const DIAS_SESION = 30;
 const PIN_FALLIDOS = 5;
 const MINUTOS_BLOQUEO = 15;
@@ -133,7 +139,10 @@ function puntos(mixed $lista, int $min, int $max): array {
 }
 
 function texto(mixed $v, int $max): string {
-    return mb_substr(trim(strip_tags((string) ($v ?? ''))), 0, $max);
+    $t = mb_substr(trim(strip_tags((string) ($v ?? ''))), 0, $max);
+    // Anti-spam: sin enlaces ni números de teléfono en nombres y reportes.
+    if (preg_match('~https?://|www\.|\.(com|net|org|pe|xyz)\b|\d{3}[\s.-]?\d{3}[\s.-]?\d{3}~i', $t)) fallar(400, 'No se permiten enlaces ni números de teléfono');
+    return $t;
 }
 
 function idValido(mixed $v): string {
@@ -148,11 +157,26 @@ function usuarioActual(): ?array {
     if (!preg_match('/^Bearer ([a-f0-9]{64})$/', $h, $m)) return null;
     static $cache = [];
     if (!array_key_exists($m[1], $cache)) {
-        $q = db()->prepare('SELECT id, nombre, datos FROM usuarios WHERE token = ? AND token_expira > NOW()');
+        $q = db()->prepare('SELECT id, nombre, datos, es_admin FROM usuarios WHERE token = ? AND token_expira > NOW()');
         $q->execute([hash('sha256', $m[1])]);
         $cache[$m[1]] = $q->fetch() ?: null;
     }
     return $cache[$m[1]];
+}
+
+function moderador(): array {
+    $u = usuarioActual() ?? fallar(401, 'Sesión no válida');
+    if (!(int) $u['es_admin']) fallar(403, 'Solo para moderadores');
+    return $u;
+}
+
+function tablaDe(string $tipo): string {
+    return match ($tipo) { 'ruta' => 'rutas', 'reporte' => 'reportes', default => fallar(400, 'Tipo inválido') };
+}
+
+function registrarModeracion(?int $usuarioId, string $tipo, string $id, string $accion): void {
+    db()->prepare('INSERT INTO moderacion_log (usuario_id, tipo, objeto_id, accion) VALUES (?, ?, ?, ?)')
+        ->execute([$usuarioId, $tipo, $id, $accion]);
 }
 
 /** Crea una sesión nueva: al cliente va el token; en la base, solo su SHA-256. */
@@ -169,6 +193,7 @@ function rutaDeFila(array $f): array {
         'tarifa' => (float) $f['tarifa'], 'velocidad' => (int) $f['velocidad'],
         'trazo' => json_decode($f['trazo'], true), 'paradas' => json_decode($f['paradas'], true),
         'confirmaciones' => (int) $f['confirmaciones'], 'creado' => (int) $f['ts'] * 1000,
+        'aprobada' => ($f['estado'] ?? '') === 'aprobada',
     ];
 }
 
@@ -182,8 +207,11 @@ switch ("$metodo $recurso") {
 
     // ---------------- Rutas de la comunidad ----------------
     case 'GET rutas':
-        $filas = db()->query('SELECT *, UNIX_TIMESTAMP(creado) AS ts FROM rutas ORDER BY creado DESC LIMIT 500')->fetchAll();
-        responder(200, ['ok' => true, 'rutas' => array_map('rutaDeFila', $filas)]);
+        $filas = db()->query("SELECT *, UNIX_TIMESTAMP(creado) AS ts FROM rutas WHERE estado <> 'oculta' ORDER BY creado DESC LIMIT 500")->fetchAll();
+        // Ids ocultados por moderación: los celulares que los tenían guardados los borran.
+        $ocultas = db()->query("SELECT id FROM rutas WHERE estado = 'oculta'
+            UNION SELECT objeto_id FROM moderacion_log WHERE tipo = 'ruta' AND accion = 'borrar'")->fetchAll(PDO::FETCH_COLUMN);
+        responder(200, ['ok' => true, 'rutas' => array_map('rutaDeFila', $filas), 'ocultas' => $ocultas]);
 
     case 'POST rutas':
         limitar('ruta', 10, 3600);
@@ -224,14 +252,17 @@ switch ("$metodo $recurso") {
 
     // ---------------- Reportes en vivo ----------------
     case 'GET reportes':
-        $q = db()->prepare('SELECT *, UNIX_TIMESTAMP(creado) AS ts FROM reportes WHERE creado > NOW() - INTERVAL ? HOUR AND ya_no < ? ORDER BY creado DESC');
+        $q = db()->prepare("SELECT *, UNIX_TIMESTAMP(creado) AS ts FROM reportes WHERE creado > NOW() - INTERVAL ? HOUR AND ya_no < ? AND estado <> 'oculta' ORDER BY creado DESC");
         $q->execute([VIDA_REPORTE_H, VOTOS_PARA_QUITAR]);
+        $o = db()->prepare("SELECT id FROM reportes WHERE creado > NOW() - INTERVAL ? HOUR AND estado = 'oculta'
+            UNION SELECT objeto_id FROM moderacion_log WHERE tipo = 'reporte' AND accion = 'borrar' AND creado > NOW() - INTERVAL ? HOUR");
+        $o->execute([VIDA_REPORTE_H, VIDA_REPORTE_H]);
         $lista = array_map(fn ($f) => [
             'id' => $f['id'], 'tipo' => $f['tipo'], 'pos' => [(float) $f['lat'], (float) $f['lng']],
             'texto' => $f['texto'], 'sigue' => (int) $f['sigue'], 'yaNo' => (int) $f['ya_no'],
             'creado' => (int) $f['ts'] * 1000,
         ], $q->fetchAll());
-        responder(200, ['ok' => true, 'reportes' => $lista]);
+        responder(200, ['ok' => true, 'reportes' => $lista, 'ocultos' => $o->fetchAll(PDO::FETCH_COLUMN)]);
 
     case 'POST reportes':
         limitar('reporte', 10, 3600);
@@ -318,6 +349,71 @@ switch ("$metodo $recurso") {
     case 'POST salir':
         $u = usuarioActual();
         if ($u) db()->prepare('UPDATE usuarios SET token = NULL, token_expira = NULL WHERE id = ?')->execute([$u['id']]);
+        responder(200, ['ok' => true]);
+
+    // ---------------- Moderación ----------------
+    case 'POST denunciar':
+        limitar('denunciar', 20, 3600);
+        $b = cuerpo();
+        $tipo = (string) ($b['tipo'] ?? '');
+        $tabla = tablaDe($tipo);
+        $id = idValido($b['id'] ?? '');
+        $motivo = in_array($b['motivo'] ?? '', MOTIVOS, true) ? $b['motivo'] : 'otro';
+        $existe = db()->prepare("SELECT estado FROM $tabla WHERE id = ?");   // $tabla viene de una lista cerrada
+        $existe->execute([$id]);
+        $estado = $existe->fetchColumn();
+        if ($estado === false) fallar(404, 'No encontrado');
+        $q = db()->prepare('INSERT IGNORE INTO denuncias (tipo, objeto_id, votante, motivo) VALUES (?, ?, ?, ?)');
+        $q->execute([$tipo, $id, votante(), $motivo]);
+        $nueva = $q->rowCount() === 1;   // una denuncia por persona
+        $oculta = false;
+        if ($nueva) {
+            db()->prepare("UPDATE $tabla SET denuncias = denuncias + 1 WHERE id = ?")->execute([$id]);
+            // Con 3 denuncias de personas distintas se oculta hasta que un moderador la revise.
+            // Lo ya aprobado por un moderador no se oculta solo.
+            $u = db()->prepare("UPDATE $tabla SET estado = 'oculta' WHERE id = ? AND estado = 'visible' AND denuncias >= ?");
+            $u->execute([$id, DENUNCIAS_PARA_OCULTAR]);
+            if ($oculta = $u->rowCount() === 1) registrarModeracion(null, $tipo, $id, 'auto_ocultar');
+        }
+        responder(200, ['ok' => true, 'contada' => $nueva, 'oculta' => $oculta]);
+
+    case 'GET moderacion':
+        moderador();
+        $rutas = db()->query("SELECT r.*, UNIX_TIMESTAMP(r.creado) AS ts, u.nombre AS autor,
+                (SELECT GROUP_CONCAT(DISTINCT d.motivo) FROM denuncias d WHERE d.tipo = 'ruta' AND d.objeto_id = r.id) AS motivos
+            FROM rutas r LEFT JOIN usuarios u ON u.id = r.usuario_id
+            WHERE r.estado <> 'aprobada'
+            ORDER BY r.estado = 'oculta' DESC, r.denuncias DESC, r.creado DESC LIMIT 200")->fetchAll();
+        $reportes = db()->query("SELECT r.*, UNIX_TIMESTAMP(r.creado) AS ts,
+                (SELECT GROUP_CONCAT(DISTINCT d.motivo) FROM denuncias d WHERE d.tipo = 'reporte' AND d.objeto_id = r.id) AS motivos
+            FROM reportes r
+            WHERE r.creado > NOW() - INTERVAL 2 DAY AND r.estado <> 'aprobada'
+            ORDER BY r.estado = 'oculta' DESC, r.denuncias DESC, r.creado DESC LIMIT 200")->fetchAll();
+        responder(200, ['ok' => true,
+            'rutas' => array_map(fn ($f) => rutaDeFila($f) + ['estado' => $f['estado'], 'denuncias' => (int) $f['denuncias'], 'motivos' => $f['motivos'], 'autor' => $f['autor']], $rutas),
+            'reportes' => array_map(fn ($f) => [
+                'id' => $f['id'], 'tipo' => $f['tipo'], 'pos' => [(float) $f['lat'], (float) $f['lng']], 'texto' => $f['texto'],
+                'sigue' => (int) $f['sigue'], 'yaNo' => (int) $f['ya_no'], 'creado' => (int) $f['ts'] * 1000,
+                'estado' => $f['estado'], 'denuncias' => (int) $f['denuncias'], 'motivos' => $f['motivos'],
+            ], $reportes),
+        ]);
+
+    case 'POST moderar':
+        $u = moderador();
+        $b = cuerpo();
+        $tipo = (string) ($b['tipo'] ?? '');
+        $tabla = tablaDe($tipo);
+        $id = idValido($b['id'] ?? '');
+        $accion = in_array($b['accion'] ?? '', ACCIONES, true) ? $b['accion'] : fallar(400, 'Acción inválida');
+        $q = match ($accion) {
+            'aprobar' => db()->prepare("UPDATE $tabla SET estado = 'aprobada' WHERE id = ?"),
+            'ocultar' => db()->prepare("UPDATE $tabla SET estado = 'oculta' WHERE id = ?"),
+            'borrar'  => db()->prepare("DELETE FROM $tabla WHERE id = ?"),
+        };
+        $q->execute([$id]);
+        if ($q->rowCount() === 0 && $accion === 'borrar') fallar(404, 'No encontrado');
+        if ($accion === 'borrar') db()->prepare('DELETE FROM denuncias WHERE tipo = ? AND objeto_id = ?')->execute([$tipo, $id]);
+        registrarModeracion((int) $u['id'], $tipo, $id, $accion);
         responder(200, ['ok' => true]);
 
     // ---------------- Analítica sin cookies ----------------

@@ -102,7 +102,7 @@ La capa de lógica concentra el valor técnico: el grafo y el registro GPS. Si u
 | Seguridad | bcrypt en servidor, SHA-256 en modo local | PIN de las cuentas, nunca en texto plano |
 | Offline | Service Worker + Web App Manifest | App instalable que abre sin señal |
 | Formato abierto | GeoJSON | Exportar e importar rutas |
-| Pruebas | Node.js test runner | 12 pruebas unitarias del núcleo |
+| Pruebas | Node.js test runner | 14 pruebas unitarias del núcleo |
 
 **Algoritmos**
 
@@ -209,7 +209,7 @@ Ya existe una base de datos MySQL con API PHP que comparte rutas, reportes y cue
 | Login con PIN | Sin recuperación de cuenta | Recuperación por correo (la expiración de tokens y el bloqueo por intentos ya están) |
 | Plan de rutas de 2011–2012 | Las 47 rutas oficiales pueden haber cambiado; tarifas y paraderos aproximados | Validación en campo y convenio con la municipalidad |
 | "En vivo" simulado | Las llegadas de combis son estimadas | GPS en unidades por convenio con empresas; predicción con historial |
-| Calidad de aportes | Rutas erróneas o malintencionadas | Ya hay una confirmación por persona y límite de peticiones; falta reputación de usuarios y moderación |
+| Calidad de aportes | Rutas erróneas o malintencionadas | Ya hay una confirmación por persona, denuncias (3 ocultan), panel de moderación y filtro anti-spam; falta reputación de usuarios |
 | APIs externas lentas o caídas | Overpass tarda hasta 35 s | Copias locales (ya implementado) y servidores propios de tiles y ruteo |
 | Idiomas | Quechua y aymara parciales, sin voz | Traducción completa y avisos por voz |
 | Pruebas limitadas | Solo pruebas unitarias del núcleo | Pruebas E2E con Playwright y CI en GitHub Actions |

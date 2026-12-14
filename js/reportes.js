@@ -25,6 +25,7 @@ export class Reportes {
       }));
     }
     this.lista = lista;
+    this.denunciados = new Set();
     this.limpiar();
   }
 
@@ -47,18 +48,34 @@ export class Reportes {
     return r;
   }
 
+  /** Un voto por celular y por reporte. Devuelve false si ya había votado. */
   votar(id, campo) {
     const r = this.lista.find((x) => x.id === id);
-    if (!r) return;
+    if (!r || r.miVoto) return false;
     r[campo] += 1;
+    r.miVoto = campo;
     guardar(this.lista);
     this.alCambiar?.('voto', r, campo);
     this.limpiar();
+    return true;
   }
 
-  /** Une los reportes del servidor con los locales. */
-  fusionar(remotos) {
+  /** Denuncia un reporte falso u ofensivo: desaparece de este celular y se avisa al servidor. */
+  denunciar(id) {
+    const r = this.lista.find((x) => x.id === id);
+    if (!r) return;
+    this.denunciados.add(id);
+    this.lista = this.lista.filter((x) => x.id !== id);
+    guardar(this.lista);
+    if (!r.demo) this.alCambiar?.('denunciar', r);
+  }
+
+  /** Une los reportes del servidor con los locales y quita los ocultados por moderación. */
+  fusionar(remotos, ocultos = []) {
+    const fuera = new Set([...ocultos, ...this.denunciados]);
+    this.lista = this.lista.filter((x) => !fuera.has(x.id));
     for (const rr of remotos) {
+      if (fuera.has(rr.id)) continue;
       const local = this.lista.find((x) => x.id === rr.id);
       if (local) { local.sigue = Math.max(local.sigue, rr.sigue); local.yaNo = Math.max(local.yaNo, rr.yaNo); }
       else this.lista.push(rr);

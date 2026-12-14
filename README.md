@@ -84,11 +84,24 @@ Sin base de datos la app funciona en **modo local** (todo en el celular). Con el
    - **¿La base ya tenía las tablas?** Ejecuta solo `database/migracion-001-seguridad.sql`, una vez.
      Agrega vencimiento de sesión, bloqueo tras 5 PIN fallidos, una confirmación o voto por persona,
      límite de peticiones y analítica sin cookies.
+   - Después ejecuta `database/migracion-002-moderacion.sql`, una vez: denuncias y moderación.
 3. En el Administrador de archivos, copia `api/config.example.php` como `api/config.php` y pon el host, base, usuario y clave.
 4. Abre `https://TU-DOMINIO/api/index.php?r=salud`: debe responder `{"ok":true,"db":true}`.
 5. En la app, el panel "Explorar" muestra **☁️ Base de datos conectada**.
 
 En local (XAMPP): `mysql -u root < database/schema.sql`, crea `api/config.php` y sirve con `php -S 127.0.0.1:8000`.
+
+### Moderación de rutas y reportes
+
+- Cualquier persona puede denunciar (🚩) una ruta comunitaria o un reporte, una vez.
+  Con **3 denuncias de personas distintas** se oculta para todos hasta que alguien la revise.
+- Una ruta queda **validada** con 3 confirmaciones de personas distintas, o **verificada**
+  cuando un moderador la aprueba (entonces las denuncias ya no la ocultan).
+- Nombres y reportes con enlaces o números de teléfono se rechazan (anti-spam).
+- Para nombrar moderador a una cuenta, en phpMyAdmin → SQL:
+  `UPDATE usuarios SET es_admin = 1 WHERE clave = 'nombre_en_minusculas';`
+- El moderador entra a `https://TU-DOMINIO/moderacion.html` con su usuario y PIN para
+  aprobar, ocultar o borrar. Cada acción queda en la tabla `moderacion_log`.
 
 ### Ver cuánta gente usa Vibes
 

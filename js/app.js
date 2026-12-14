@@ -636,15 +636,22 @@ function dibujarReportes() {
         <div class="votos">
           <button data-voto="sigue">👍 Sigue ahí (${r.sigue})</button>
           <button data-voto="yaNo">✅ Ya no está (${r.yaNo})</button>
-        </div></div>
+          <button data-denunciar-rep title="Reporte falso u ofensivo">🚩</button>
+        </div>${r.miVoto ? '<div class="sub">✓ Ya votaste</div>' : ''}</div>
     </div>`;
   }).join('') : '<p class="muted">Sin reportes activos. ¡Todo tranquilo en las vías!</p>';
   $$('#lista-reportes [data-rep]').forEach((card) => {
     card.onclick = (e) => {
       const voto = e.target.closest('[data-voto]');
       if (voto) {
-        st.reportes.votar(card.dataset.rep, voto.dataset.voto);
-        toast('¡Gracias por confirmar!');
+        toast(st.reportes.votar(card.dataset.rep, voto.dataset.voto) ? '¡Gracias por confirmar!' : 'Ya votaste en este reporte');
+        dibujarReportes();
+        return;
+      }
+      if (e.target.closest('[data-denunciar-rep]')) {
+        if (!confirm(`¿Denunciar este reporte como falso u ofensivo?\n${AVISO_DENUNCIA}`)) return;
+        st.reportes.denunciar(card.dataset.rep);
+        toast('Gracias. Ya no lo verás en este celular.');
         dibujarReportes();
         return;
       }
@@ -872,22 +879,24 @@ map.on('click', (e) => {
 });
 
 function estadoValidacion(r) {
+  if (r.aprobada) return '<span class="chip-val ok">verificada ✓</span>';
   return r.confirmaciones >= CONFIRMACIONES_VALIDADA
     ? `<span class="chip-val ok">comunidad ✓ ${r.confirmaciones}</span>`
-    : '<span class="chip-val">por validar</span>';
+    : `<span class="chip-val">por validar · ${r.confirmaciones}/${CONFIRMACIONES_VALIDADA}</span>`;
 }
 
 function dibujarComunidad() {
   capaComunidad.clearLayers();
   for (const r of comunidad.lista) {
     const t = TIPOS_REG[r.tipo];
-    const validada = r.confirmaciones >= CONFIRMACIONES_VALIDADA;
+    const validada = r.aprobada || r.confirmaciones >= CONFIRMACIONES_VALIDADA;
     L.polyline(r.trazo, {
       color: t.color, weight: 5, opacity: 0.9,
       dashArray: r.tipo === 'lancha' ? '10 8' : validada ? null : '2 8',
     }).bindPopup(`<b>${t.emoji} ${escapar(r.nombre)}</b><br>${estadoValidacion(r)}<br>
       <small>${formatoDistancia(longitud(r.trazo))} · S/ ${r.tarifa.toFixed(2)} · ~${r.velocidad} km/h</small>
-      <div style="margin-top:8px"><a href="#" data-confirmar="${r.id}">👍 Yo también la tomé</a></div>`)
+      <div style="margin-top:8px">${r.yoConfirme ? '<small>✓ Ya la confirmaste</small>' : `<a href="#" data-confirmar="${r.id}">👍 Yo también la tomé</a>`}
+        · <a href="#" data-denunciar="${r.id}">🚩 Denunciar</a></div>`)
       .addTo(capaComunidad);
     r.paradas.forEach((p) => L.marker(p, { icon: icono('<div class="mk-reg-parada"></div>', '', [14, 14]) })
       .bindTooltip(`Paradero · ${escapar(r.nombre)}`).addTo(capaComunidad));
@@ -902,14 +911,15 @@ function renderComunidad() {
       <div class="ico-circ" style="background:${t.color}22">${t.emoji}</div>
       <div class="grow"><div class="titulo">${escapar(r.nombre)}</div>
         <div class="sub">${formatoDistancia(longitud(r.trazo))} · ${r.paradas.length} paraderos · S/ ${r.tarifa.toFixed(2)} ${estadoValidacion(r)}</div>
-        <div class="mini-acc"><button data-acc="guardar">⭐</button><button data-acc="confirmar">👍 Yo también la tomé</button><button data-acc="borrar">🗑 Borrar</button></div>
+        <div class="mini-acc"><button data-acc="guardar">⭐</button><button data-acc="confirmar" ${r.yoConfirme ? 'disabled' : ''}>${r.yoConfirme ? '✓ Confirmada' : '👍 Yo también la tomé'}</button><button data-acc="denunciar" title="Ruta falsa, duplicada u ofensiva">🚩</button><button data-acc="borrar">🗑 Borrar</button></div>
       </div></div>`;
   }).join('') : '<p class="muted">Aún no hay rutas grabadas en este celular. ¡Sé el primero!</p>';
   $$('#lista-comunidad [data-com]').forEach((card) => {
     card.onclick = (e) => {
       const id = card.dataset.com;
       const acc = e.target.closest('[data-acc]')?.dataset.acc;
-      if (acc === 'confirmar') { comunidad.confirmar(id); toast('¡Gracias por validar la ruta!'); }
+      if (acc === 'confirmar') toast(comunidad.confirmar(id) ? '¡Gracias por validar la ruta!' : 'Ya confirmaste esta ruta');
+      else if (acc === 'denunciar') { if (!denunciarRuta(id)) return; }
       else if (acc === 'borrar') { if (!confirm('¿Borrar esta ruta de tu celular?')) return; comunidad.borrar(id); }
       else { const r = comunidad.lista.find((x) => x.id === id); if (r) encuadrar(L.latLngBounds(r.trazo)); return; }
       dibujarComunidad();
@@ -918,16 +928,33 @@ function renderComunidad() {
   });
 }
 
+const AVISO_DENUNCIA = 'Con 3 denuncias de personas distintas se oculta para todos hasta que un moderador la revise.';
+
+function denunciarRuta(id) {
+  if (!confirm(`¿Denunciar esta ruta como falsa, duplicada u ofensiva?\n${AVISO_DENUNCIA}`)) return false;
+  comunidad.denunciar(id);
+  toast('Gracias. Ya no la verás en este celular.');
+  return true;
+}
+
 map.on('popupopen', (e) => {
-  const a = e.popup.getElement()?.querySelector('[data-confirmar]');
-  if (!a) return;
-  a.onclick = (ev) => {
+  const el = e.popup.getElement();
+  const a = el?.querySelector('[data-confirmar]');
+  if (a) a.onclick = (ev) => {
     ev.preventDefault();
-    comunidad.confirmar(a.dataset.confirmar);
+    const ok = comunidad.confirmar(a.dataset.confirmar);
     map.closePopup();
     dibujarComunidad();
     renderComunidad();
-    toast('¡Gracias por validar la ruta!');
+    toast(ok ? '¡Gracias por validar la ruta!' : 'Ya confirmaste esta ruta');
+  };
+  const d = el?.querySelector('[data-denunciar]');
+  if (d) d.onclick = (ev) => {
+    ev.preventDefault();
+    if (!denunciarRuta(d.dataset.denunciar)) return;
+    map.closePopup();
+    dibujarComunidad();
+    renderComunidad();
   };
 });
 
@@ -1127,10 +1154,12 @@ $('#hero-registrar').onclick = () => abrirTab('registrar');
 // Cada 30 s se traen las rutas y reportes de los demás usuarios.
 comunidad.alCambiar = (accion, r) => {
   if (accion === 'nueva') API.enviar('rutas', { id: r.id, nombre: r.nombre, tipo: r.tipo, tarifa: r.tarifa, velocidad: r.velocidad, trazo: r.trazo, paradas: r.paradas });
+  else if (accion === 'denunciar') API.enviar('denunciar', { tipo: 'ruta', id: r.id, motivo: 'falsa' });
   else API.enviar('confirmar', { id: r.id });
 };
 st.reportes.alCambiar = (accion, r, campo) => {
   if (accion === 'nuevo') API.enviar('reportes', { id: r.id, tipo: r.tipo, pos: r.pos, texto: r.texto });
+  else if (accion === 'denunciar') API.enviar('denunciar', { tipo: 'reporte', id: r.id, motivo: 'falsa' });
   else if (!r.demo) API.enviar('votar', { id: r.id, voto: campo });
 };
 
@@ -1139,10 +1168,10 @@ async function sincronizar() {
   try {
     const [rs, rp] = await Promise.all([API.pedir('rutas'), API.pedir('reportes')]);
     const remotas = new Set(rs.rutas.map((r) => r.id));
+    comunidad.fusionar(rs.rutas, rs.ocultas);   // primero quita lo que la moderación ocultó
     // Rutas grabadas sin conexión que el servidor aún no tiene: se suben ahora.
     comunidad.lista.filter((r) => !remotas.has(r.id)).forEach((r) => comunidad.alCambiar('nueva', r));
-    comunidad.fusionar(rs.rutas);
-    st.reportes.fusionar(rp.reportes);
+    st.reportes.fusionar(rp.reportes, rp.ocultos);
     dibujarComunidad();
     renderComunidad();
     dibujarReportes();

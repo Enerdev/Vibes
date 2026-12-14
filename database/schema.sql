@@ -4,7 +4,8 @@
 --    mysql -u root < database/schema.sql
 --  En Plesk la base ya existe con otro nombre: borra las dos líneas
 --  CREATE DATABASE / USE y ejecuta el resto en phpMyAdmin.
---  Si tu base ya tiene las tablas, usa migracion-001-seguridad.sql.
+--  Si tu base ya tiene las tablas, usa migracion-001-seguridad.sql
+--  y luego migracion-002-moderacion.sql.
 -- ============================================================
 CREATE DATABASE IF NOT EXISTS vibes CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE vibes;
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   token_expira    DATETIME NULL,                     -- la sesión vence a los 30 días
   intentos        TINYINT UNSIGNED NOT NULL DEFAULT 0, -- PIN fallidos seguidos
   bloqueado_hasta DATETIME NULL,                     -- 5 fallos = 15 minutos bloqueada
+  es_admin        TINYINT(1) NOT NULL DEFAULT 0,     -- 1 = moderador (moderacion.html)
   datos       JSON         NOT NULL,                 -- lugares, rutas favoritas y filtros
   creado      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -34,7 +36,10 @@ CREATE TABLE IF NOT EXISTS rutas (
   paradas         JSON         NOT NULL,              -- [[lat, lng], ...]
   confirmaciones  INT UNSIGNED NOT NULL DEFAULT 1,
   usuario_id      INT UNSIGNED NULL,
+  estado          ENUM('visible','oculta','aprobada') NOT NULL DEFAULT 'visible',
+  denuncias       INT UNSIGNED NOT NULL DEFAULT 0,
   creado          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_rutas_estado (estado),
   FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
@@ -47,6 +52,8 @@ CREATE TABLE IF NOT EXISTS reportes (
   texto   VARCHAR(140) NOT NULL DEFAULT '',
   sigue   INT UNSIGNED NOT NULL DEFAULT 0,
   ya_no   INT UNSIGNED NOT NULL DEFAULT 0,
+  estado    ENUM('visible','oculta','aprobada') NOT NULL DEFAULT 'visible',
+  denuncias INT UNSIGNED NOT NULL DEFAULT 0,
   creado  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_reportes_creado (creado)
 ) ENGINE=InnoDB;
@@ -95,3 +102,28 @@ CREATE TABLE IF NOT EXISTS visitantes (
   huella  CHAR(32) NOT NULL,
   PRIMARY KEY (dia, huella)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Moderación (igual que migracion-002-moderacion.sql) ----------
+-- Una denuncia por persona y por ruta o reporte.
+CREATE TABLE IF NOT EXISTS denuncias (
+  tipo       ENUM('ruta','reporte') NOT NULL,
+  objeto_id  VARCHAR(40) NOT NULL,
+  votante    VARCHAR(64) NOT NULL,             -- 'u:<id de usuario>' o 'ip:<huella anónima>'
+  motivo     ENUM('falsa','duplicada','ofensiva','spam','otro') NOT NULL DEFAULT 'falsa',
+  creado     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (tipo, objeto_id, votante)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Quién moderó qué y cuándo.
+CREATE TABLE IF NOT EXISTS moderacion_log (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usuario_id  INT UNSIGNED NULL,
+  tipo        ENUM('ruta','reporte') NOT NULL,
+  objeto_id   VARCHAR(40)  NOT NULL,
+  accion      ENUM('aprobar','ocultar','borrar','auto_ocultar') NOT NULL,
+  creado      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Para nombrar moderador a una cuenta, ejecuta (cambia el nombre en minúsculas):
+--   UPDATE usuarios SET es_admin = 1 WHERE clave = 'tu_usuario';
