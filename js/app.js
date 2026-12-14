@@ -210,7 +210,7 @@ function iniciarEnVivo() {
   for (const u of st.flota.unidades) {
     const html = `<div class="mk-bus" style="background:${u.ruta.color}">${u.ruta.id}</div>`;
     const m = L.marker(st.flota.posicion(u).pos, { icon: icono(html, '', [28, 28]), zIndexOffset: 500 })
-      .bindPopup(() => `<b>🚌 ${u.ruta.nombre}</b><br>Placa ${u.placa}<br><small>Unidad simulada para la demo</small>`)
+      .bindPopup(() => `<b>🚌 ${u.ruta.nombre}</b><br>Placa ${u.placa}<br><small>Unidad simulada: aún no hay GPS en las combis</small>`)
       .addTo(capas.envivo);
     marcadoresBus.set(u, m);
   }
@@ -524,6 +524,9 @@ function calcular() {
     estudiante: $('#chk-estudiante').checked,
   });
   agregarOpcionGrafo();
+  // Analítica: un viaje planificado por cada par origen-destino nuevo
+  const par = `${st.origen.pos}|${st.destino.pos}`;
+  if (par !== st.ultimoPar) { st.ultimoPar = par; API.evento('planificar'); }
   if (!st.opciones.length) {
     res.innerHTML = '<p class="muted">Están muy cerca: ¡puedes ir caminando!</p>';
     return;
@@ -1023,7 +1026,7 @@ function renderCuenta() {
       <input id="cu-pin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN de 4 a 6 números" autocomplete="current-password" />
       <p id="cu-error" class="cu-error" hidden></p>
       <div class="modal-actions"><button id="cu-crear" class="ghost">Crear cuenta</button><button id="cu-entrar" class="primary">Entrar</button></div>
-      <p class="muted" style="font-size:12px">🔒 Tu PIN se guarda cifrado (SHA-256) solo en este celular.</p>`;
+      <p class="muted" style="font-size:12px">🔒 Tu PIN se guarda cifrado, nunca en texto. Al crear una cuenta aceptas los <a href="terminos.html" target="_blank">términos de uso</a> y la <a href="privacidad.html" target="_blank">política de privacidad</a>.</p>`;
     const accion = async (fn) => {
       try {
         await fn($('#cu-nombre').value, $('#cu-pin').value);
@@ -1180,7 +1183,7 @@ function iniciar() {
   dibujarComunidad();
   renderComunidad();
   dibujarOSM(osmLocal());
-  API.iniciar().then(() => { marcarConexion(); sincronizar(); setInterval(sincronizar, 30000); });
+  API.iniciar().then(() => { marcarConexion(); API.evento('visita'); sincronizar(); setInterval(sincronizar, 30000); });
   aplicarFiltros();
   renderCuenta();
   sincronizarModos();

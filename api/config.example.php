@@ -8,4 +8,7 @@ return [
     'base'     => 'vibes',
     'usuario'  => 'vibes_user',
     'clave'    => 'CAMBIA_ESTA_CLAVE',
+    // Opcional: texto largo y secreto para anonimizar IPs (huellas). Si falta,
+    // se deriva de la clave de la base. Genera uno con:  php -r "echo bin2hex(random_bytes(32));"
+    // 'sal'   => 'PEGA_AQUI_64_CARACTERES',
 ];

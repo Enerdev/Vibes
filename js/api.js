@@ -35,6 +35,15 @@ export const API = {
     return j;
   },
 
+  /** Cuenta un uso (visita, planificar). Sin cookies: el servidor solo suma por día. */
+  evento(nombre) {
+    if (!this.disponible) return;
+    fetch(`${BASE}?r=evento`, {
+      method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ evento: nombre }),
+    }).catch(() => {});
+  },
+
   /** Envío "en segundo plano": si falla, el dato ya quedó guardado en el celular. */
   enviar(recurso, datos) {
     if (!this.disponible) return;

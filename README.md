@@ -80,12 +80,33 @@ Edita `data/puno.js`:
 Sin base de datos la app funciona en **modo local** (todo en el celular). Con ella, rutas, reportes y cuentas se comparten entre todos.
 
 1. Plesk → **Bases de datos → Añadir base de datos** (nombre `vibes`, crea un usuario con contraseña).
-2. Abre **phpMyAdmin** de esa base y ejecuta `database/schema.sql` (pestaña SQL o Importar).
+2. Abre **phpMyAdmin** de esa base y ejecuta `database/schema.sql` sin las líneas `CREATE DATABASE` y `USE` (pestaña SQL o Importar).
+   - **¿La base ya tenía las tablas?** Ejecuta solo `database/migracion-001-seguridad.sql`, una vez.
+     Agrega vencimiento de sesión, bloqueo tras 5 PIN fallidos, una confirmación o voto por persona,
+     límite de peticiones y analítica sin cookies.
 3. En el Administrador de archivos, copia `api/config.example.php` como `api/config.php` y pon el host, base, usuario y clave.
 4. Abre `https://TU-DOMINIO/api/index.php?r=salud`: debe responder `{"ok":true,"db":true}`.
 5. En la app, el panel "Explorar" muestra **☁️ Base de datos conectada**.
 
 En local (XAMPP): `mysql -u root < database/schema.sql`, crea `api/config.php` y sirve con `php -S 127.0.0.1:8000`.
+
+### Ver cuánta gente usa Vibes
+
+La analítica no usa cookies ni guarda IPs: solo suma conteos por día. En phpMyAdmin → SQL:
+
+```sql
+SELECT dia,
+       SUM(cuenta * (evento = 'visitante'))   AS visitantes_unicos,
+       SUM(cuenta * (evento = 'visita'))      AS visitas,
+       SUM(cuenta * (evento = 'planificar'))  AS viajes_planificados,
+       SUM(cuenta * (evento = 'reporte'))     AS reportes,
+       SUM(cuenta * (evento = 'grabar_ruta')) AS rutas_grabadas,
+       SUM(cuenta * (evento = 'registro'))    AS cuentas_nuevas
+FROM estadisticas GROUP BY dia ORDER BY dia DESC LIMIT 30;
+```
+
+Las páginas `privacidad.html` y `terminos.html` cumplen la Ley 29733; antes de difundir la app,
+reemplaza en ambas el texto **[correo de contacto del equipo]**.
 
 ## Documentación
 

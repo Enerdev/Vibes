@@ -41,7 +41,7 @@
   <!-- Capas -->
   <nav class="chips" id="capas" aria-label="Capas del mapa">
     <button class="chip on" data-capa="rutas">🚌 Combis</button>
-    <button class="chip on" data-capa="envivo">📡 En vivo</button>
+    <button class="chip on" data-capa="envivo" title="Simulación: las combis aún no envían su GPS">📡 En vivo (simulado)</button>
     <button class="chip on" data-capa="paraderos">🚏 Paraderos</button>
     <button class="chip" data-capa="mototaxi">🛺 Mototaxis</button>
     <button class="chip" data-capa="taxi">🚕 Taxis</button>
@@ -91,12 +91,12 @@
             <button class="modo" data-modo="taxi"><span class="circ">🚕</span><span>Taxi</span></button>
             <button class="modo" data-modo="lago"><span class="circ">⛴️</span><span>Lancha</span></button>
             <button class="modo" data-modo="paraderos"><span class="circ">🚏</span><span>Paraderos</span></button>
-            <button class="modo" data-modo="envivo"><span class="circ">📡</span><span>En vivo</span></button>
+            <button class="modo" data-modo="envivo" title="Simulación: las combis aún no envían su GPS"><span class="circ">📡</span><span>En vivo (simulado)</span></button>
             <button class="modo" data-modo="region"><span class="circ">🏔️</span><span>Región</span></button>
             <button class="modo" data-modo="osm"><span class="circ">🗺️</span><span>Datos OSM</span></button>
           </div>
         </div>
-        <div class="demo-note">Rutas: Plan Regulador de la Municipalidad de Puno · trazos y tarifas por validar en campo</div>
+        <div class="demo-note">Rutas: Plan Regulador de la Municipalidad de Puno · trazos y tarifas por validar en campo · «En vivo» es una simulación · <a href="privacidad.html">Privacidad</a> · <a href="terminos.html">Términos</a></div>
         <div id="estado-bd" class="estado-bd">Conectando…</div>
         <h3>Rutas de combi <button id="btn-guardar-ruta" class="mini-guardar" title="Guardar la línea seleccionada">⭐ Guardar ruta</button></h3>
         <input id="filtro-rutas" class="filtro-rutas" type="search" placeholder="Buscar ruta: número, empresa o calle (ej. 22, Cristo Morado, Jr. Lima)" autocomplete="off" />

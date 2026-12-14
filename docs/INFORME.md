@@ -102,7 +102,7 @@ La capa de lógica concentra el valor técnico: el grafo y el registro GPS. Si u
 | Seguridad | bcrypt en servidor, SHA-256 en modo local | PIN de las cuentas, nunca en texto plano |
 | Offline | Service Worker + Web App Manifest | App instalable que abre sin señal |
 | Formato abierto | GeoJSON | Exportar e importar rutas |
-| Pruebas | Node.js test runner | 7 pruebas unitarias del núcleo |
+| Pruebas | Node.js test runner | 12 pruebas unitarias del núcleo |
 
 **Algoritmos**
 
@@ -156,7 +156,7 @@ El desarrollo siguió un **proceso iterativo e incremental** con entregas peque�
 | RNF02 | Disponibilidad sin señal | PWA con service worker |
 | RNF03 | Interoperabilidad | GeoJSON y OpenStreetMap (licencia ODbL) |
 | RNF04 | Privacidad | La ubicación y el PIN no salen del celular |
-| RNF05 | Seguridad | PIN con hash SHA-256 y sal |
+| RNF05 | Seguridad | PIN con bcrypt en servidor; bloqueo tras 5 intentos; sesiones que vencen a los 30 días; límite de peticiones |
 | RNF06 | Tolerancia a fallos | Copias locales si una API no responde |
 | RNF07 | Usabilidad | Interfaz responsive, móvil primero, tema claro |
 | RNF08 | Mantenibilidad | Un módulo por responsabilidad; datos separados del código |
@@ -197,7 +197,7 @@ Vibes es un **sistema de información geográfica (SIG) colaborativo**: captura 
 | Usuario | nombre, hash bcrypt del PIN, token, lugares, rutas, filtros | MySQL `usuarios` |
 | Provincia / Distrito | nombre, capital, posición, distancia, transporte | `data/region.js` |
 
-**Seguridad y privacidad.** La ubicación no se envía a ningún servidor propio. El PIN se guarda como hash SHA-256 con sal aleatoria. El sitio debe servirse con HTTPS, requisito del navegador para el GPS y el modo offline. Para producción se aplicará la Ley 29733 de Protección de Datos Personales con consentimiento explícito de ubicación.
+**Seguridad y privacidad.** La ubicación no se envía a ningún servidor propio. En el servidor el PIN se guarda con bcrypt y el token de sesión como hash SHA-256 que vence a los 30 días; 5 PIN fallidos bloquean la cuenta 15 minutos. La API limita peticiones por una huella anónima de la IP y acepta una sola confirmación o voto por persona. La analítica solo suma conteos por día, sin cookies. El sitio se sirve con HTTPS, requisito del navegador para el GPS y el modo offline. La política de privacidad y los términos de uso (`privacidad.html`, `terminos.html`) siguen la Ley 29733 de Protección de Datos Personales.
 
 ## Limitaciones, riesgos y plan a producción
 
@@ -206,14 +206,14 @@ Ya existe una base de datos MySQL con API PHP que comparte rutas, reportes y cue
 | Limitación o riesgo | Impacto | Acción para producción |
 | --- | --- | --- |
 | Backend mínimo | Sin consultas espaciales ni tiempo real | PostGIS para consultas geográficas y WebSockets para reportes |
-| Login con PIN | Sin recuperación de cuenta; el token no expira | Expiración de tokens y recuperación por correo |
-| Datos de demostración | Rutas, tarifas y coordenadas aproximadas | Levantamiento en campo y convenio con la municipalidad |
+| Login con PIN | Sin recuperación de cuenta | Recuperación por correo (la expiración de tokens y el bloqueo por intentos ya están) |
+| Plan de rutas de 2011–2012 | Las 47 rutas oficiales pueden haber cambiado; tarifas y paraderos aproximados | Validación en campo y convenio con la municipalidad |
 | "En vivo" simulado | Las llegadas de combis son estimadas | GPS en unidades por convenio con empresas; predicción con historial |
-| Calidad de aportes | Rutas erróneas o malintencionadas | Consenso de varias grabaciones, reputación de usuarios, moderación |
+| Calidad de aportes | Rutas erróneas o malintencionadas | Ya hay una confirmación por persona y límite de peticiones; falta reputación de usuarios y moderación |
 | APIs externas lentas o caídas | Overpass tarda hasta 35 s | Copias locales (ya implementado) y servidores propios de tiles y ruteo |
 | Idiomas | Quechua y aymara parciales, sin voz | Traducción completa y avisos por voz |
 | Pruebas limitadas | Solo pruebas unitarias del núcleo | Pruebas E2E con Playwright y CI en GitHub Actions |
-| Marco legal | Tratamiento de datos de ubicación | Política de privacidad conforme a la Ley 29733 |
+| Marco legal | Tratamiento de datos de ubicación | Política de privacidad publicada; falta inscribir el banco de datos ante la Autoridad Nacional de Protección de Datos Personales |
 
 **Uso de inteligencia artificial.** El proyecto se desarrolló con Claude (Opus 5.5): en claude.ai para la ideación y el MVP, y con Claude Code para revisar el repositorio, programar, probar en un navegador real y hacer commits. El equipo definió el problema, la idea central del registro por GPS y las decisiones de alcance. El historial completo de prompts está en `IA_Y_PROMPTS.md` del repositorio.
 
